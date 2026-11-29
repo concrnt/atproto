@@ -1,0 +1,39 @@
+# local dry run (no publish):  goreleaser release --snapshot --clean
+version: 2
+
+project_name: concrnt-atproto-bridge
+
+git:
+  # リリースタグ(v1.2.3)は直前の pre-release(v1.2.3-beta.0)と同じ commit に
+  # 打つことが多い。これが無いと goreleaser が pre-release 側のタグを拾う。
+  prerelease_suffix: "-"
+
+env:
+  - CGO_ENABLED=0
+  # 手元の go.work(隣の concrnt checkout を指す)でビルドしない
+  - GOWORK=off
+
+builds:
+  - main: ./cmd/bridge
+    binary: concrnt-atproto-bridge
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Tag }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - files:
+      - README.md
+      - config.example.yaml
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  # リリースは GitHub UI で手書きのノート付きで作ることが多い。その名前と本文は
+  # 残して asset だけ足す。
+  mode: keep-existing
+  prerelease: auto
