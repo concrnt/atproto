@@ -284,7 +284,7 @@ DM(`chat.bsky.*`)は Bluesky 公式アプリからしか扱えないため、ブ
   Authorization にはユーザーの repo 署名鍵で署名したサービス認証 JWT(`iss`=ユーザー DID、
   `aud`=サービス DID、`lxm`=メソッド、60 秒)を付ける。`atproto-accept-labelers` は転送し、
   `atproto-content-labelers` / `atproto-repo-rev` / `Retry-After` を返す。body は 1 MiB まで。
-  未認証の呼び出しは従来通り `501 MethodNotImplemented`。
+  route も転送先も無いメソッドは `404 MethodNotImplemented`。
 - `com.atproto.repo.getRecord / listRecords / describeRepo`(公開)、
   `com.atproto.server.getServiceAuth`、`com.atproto.identity.resolveHandle`(ブリッジ済みハンドルは
   ローカル、それ以外は appview へ)、`listAppPasswords`(閲覧のみ)。
