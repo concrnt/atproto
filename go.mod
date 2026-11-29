@@ -1,6 +1,6 @@
 module github.com/concrnt/atproto
 
-go 1.26.5
+go 1.27.4
 
 require (
 	github.com/bluesky-social/indigo v0.0.0-20260629160527-dfe5578fd537

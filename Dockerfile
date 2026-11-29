@@ -1,4 +1,4 @@
-FROM golang:1.26 AS builder
+FROM golang:1.27 AS builder
 WORKDIR /src
 # The source tree may carry a go.work pointing at a sibling concrnt checkout
 # that is not in the build context; build from go.mod alone.
