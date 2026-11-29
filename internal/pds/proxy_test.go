@@ -99,7 +99,7 @@ func TestProxyForwardsWithServiceAuth(t *testing.T) {
 		t.Fatalf("resolveHandle via proxy: %d %s", rec.Code, cap.path)
 	}
 	rec, _ = h.do(t, http.MethodGet, "/xrpc/com.atproto.temp.whatever", nil, h.authed(nil))
-	if rec.Code != http.StatusNotImplemented {
+	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unproxied method: %d", rec.Code)
 	}
 
@@ -117,10 +117,10 @@ func TestProxyRequiresAuthAndCapsBody(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized || out["error"] != "AuthMissing" {
 		t.Fatalf("unauthenticated proxy: %d %s", rec.Code, rec.Body)
 	}
-	// Unauthenticated, non-proxied methods keep the crawler-friendly 501.
-	rec, _ = h.do(t, http.MethodGet, "/xrpc/com.atproto.temp.whatever", nil, nil)
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("unknown method unauthenticated: %d", rec.Code)
+	// Methods with no route and no proxy target are a client error, not a 5xx.
+	rec, out = h.do(t, http.MethodGet, "/xrpc/com.atproto.space.getSpace", nil, nil)
+	if rec.Code != http.StatusNotFound || out["error"] != "MethodNotImplemented" {
+		t.Fatalf("unknown method unauthenticated: %d %s", rec.Code, rec.Body)
 	}
 
 	h.login(t)

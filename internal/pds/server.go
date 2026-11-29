@@ -85,8 +85,7 @@ func (s *Server) Register(e *echo.Echo) {
 	e.POST("/xrpc/app.bsky.actor.putPreferences", s.handlePutPreferences)
 
 	// Any other XRPC method: proxied to the appview / chat service for an
-	// authenticated client, otherwise the standard "not implemented" error
-	// so crawlers treat this as a read-only host rather than a broken one.
+	// authenticated client, otherwise 404 MethodNotImplemented.
 	e.GET("/xrpc/*", s.handleCatchAll)
 	e.POST("/xrpc/*", s.handleCatchAll)
 }
@@ -99,7 +98,10 @@ func (s *Server) handleCatchAll(c echo.Context) error {
 	}
 	target := c.Request().Header.Get(proxyHeaderName)
 	if s.Proxy == nil || s.Sessions == nil || (target == "" && s.Proxy.defaultTarget(nsid) == "") {
-		return s.handleNotImplemented(c)
+		// Not 501: the XRPC spec keeps that for endpoints the server knows
+		// but has not implemented, and gives 404 to unsupported ones.
+		return xrpcError(c, http.StatusNotFound, "MethodNotImplemented",
+			"this host is a read-only bridge PDS; this XRPC method is not available")
 	}
 	did := s.Sessions.Authenticate(c)
 	if did == "" {
