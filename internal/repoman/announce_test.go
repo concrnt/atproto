@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 	atrepo "github.com/bluesky-social/indigo/atproto/repo"
 	"github.com/bluesky-social/indigo/events"
 	"github.com/bluesky-social/indigo/repo"
+
+	"github.com/concrnt/atproto/internal/convert/tobsky"
 )
 
 func activate(t *testing.T, m *Manager, ccid, handle string) string {
@@ -336,5 +339,43 @@ func TestAnnounceEmitsVerifiableSync(t *testing.T) {
 	}
 	if err := commit.VerifySignature(pub); err != nil {
 		t.Fatalf("sync commit signature: %v", err)
+	}
+}
+
+// The `cckv` origin field survives both write paths (fresh create, and the
+// delete+put replace of an existing record) and is readable as stored.
+func TestCckvRecordIsStored(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	did := activate(t, m, "con1cckv", "cckv.test.example")
+
+	const profileOrigin = "cckv://con1cckv@example.com/concrnt.world/profiles/main"
+	profile := tobsky.CckvRecord{Rec: tobsky.BuildProfile("alice", "", nil), Cckv: profileOrigin}
+	if _, _, err := m.PutRecord(ctx, did, "app.bsky.actor.profile", "self", profile); err != nil {
+		t.Fatal(err)
+	}
+	_, got, err := m.GetRecordRaw(ctx, did, "app.bsky.actor.profile", "self")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["cckv"] != profileOrigin || got["displayName"] != "alice" {
+		t.Fatalf("profile = %v", got)
+	}
+
+	const postOrigin = "cckv://con1cckv@example.com/concrnt.world/profiles/main/posts/p1"
+	post := tobsky.CckvRecord{
+		Rec:  tobsky.AssemblePost(tobsky.PostParts{Text: "hello"}, tobsky.PostOptions{CreatedAt: time.Now()}),
+		Cckv: postOrigin,
+	}
+	atURI, _, err := m.CreateRecord(ctx, did, "app.bsky.feed.post", post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, got, err = m.GetRecordRaw(ctx, did, "app.bsky.feed.post", atURI[strings.LastIndex(atURI, "/")+1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["cckv"] != postOrigin || got["text"] != "hello" {
+		t.Fatalf("post = %v", got)
 	}
 }
