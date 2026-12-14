@@ -9,12 +9,13 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/concrnt/atproto/internal/appview"
+	"github.com/concrnt/atproto/internal/store"
 )
 
-// resolve-actor answers the appview profile, plus the concrnt profile the
-// account was bridged from when its profile record names one in `cckv`.
+// resolve answers the appview profile of an actor, plus the concrnt profile
+// the account was bridged from when its profile record names one in `cckv`.
 func TestResolveActorCarriesCckv(t *testing.T) {
-	srv, _, _ := setupServer(t)
+	srv, _, db := setupServer(t)
 
 	const origin = "cckv://con1alice@example.com/concrnt.world/profiles/main"
 	fakeAppview := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,10 +42,10 @@ func TestResolveActorCarriesCckv(t *testing.T) {
 	e := echo.New()
 	srv.Register(e)
 
-	call := func(did string) map[string]any {
+	call := func(uri string) map[string]any {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/atproto/api/resolve-actor?target="+did, nil))
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/atproto/api/resolve?uri="+uri, nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status %d: %s", rec.Code, rec.Body)
 		}
@@ -64,5 +65,26 @@ func TestResolveActorCarriesCckv(t *testing.T) {
 	// No profile record at all: still resolves.
 	if profile := call("did:plc:bare"); profile["did"] != "did:plc:bare" || profile["cckv"] != nil {
 		t.Fatalf("unexpected profile: %v", profile)
+	}
+	if profile := call("at://did:plc:bridged"); profile["did"] != "did:plc:bridged" {
+		t.Fatalf("at:// actor resolved to %v", profile)
+	}
+
+	// A bridged account is also reachable by its concrnt profile, hinted or
+	// not; other concrnt URIs of the account are not profiles.
+	if err := db.Create(&store.Entity{CCID: "con1alice", DID: "did:plc:bridged", Handle: "alice.example.com", Status: "active"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, cc := range []string{"cckv://con1alice/concrnt.world/profiles/main", origin} {
+		if profile := call(cc); profile["did"] != "did:plc:bridged" {
+			t.Fatalf("%s resolved to %v", cc, profile)
+		}
+	}
+	for _, cc := range []string{"cckv://con1stranger/concrnt.world/profiles/main", "cckv://con1alice/concrnt.world/profiles/sub"} {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/atproto/api/resolve?uri="+cc, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: status %d, want 404", cc, rec.Code)
+		}
 	}
 }

@@ -42,7 +42,7 @@ concrnt (v2) と Bluesky / atproto を双方向に接続するブリッジです
   | ブリッジ投稿の引用(`embed.record`) | `a/reroute.json`(`targetURI`=本体 record) | 元投稿 |
   | ブリッジ投稿のリポスト | `a/reroute.json`(`targetURI`=reroute record) | 元投稿 |
   | ブリッジ投稿へのいいね | `a/like.json` | 元投稿 |
-  | ブリッジアカウントのフォロー | `atproto/follow-notify.json`(`{did}` のみ。表示はクライアントが `resolve-actor` で解決) | `profiles/main` |
+  | ブリッジアカウントのフォロー | `atproto/follow-notify.json`(`{did}` のみ。表示はクライアントが `resolve` で解決) | `profiles/main` |
 
   いずれもブリッジが export した投稿(`at_uri_map` の `outbound-post`)宛てのものだけを
   通知し、スレッドの root やブリッジ管理外の投稿宛ては通知しません。association の
@@ -124,7 +124,7 @@ document の削除がアンフォローです。加えて起動時と定期リ�
 prefix クエリして repo と突合するため、ブリッジ停止中の
 フォロー/アンフォローも復元されます(クエリは匿名アクセスなので、読み取り
 ポリシーで保護されたレコードは対象外です)。handle→DID の解決は
-`GET /atproto/api/resolve-actor?target=<handle>` を使ってください。
+`GET /atproto/api/resolve?uri=<handle>` を使ってください。
 
 ## ユーザー設定
 
@@ -247,8 +247,8 @@ volume で同じディレクトリに重ねる想定です(concrnt 本体・Acti
 | `POST /atproto/api/announce` | 自分の `#identity`/`#account` を firehose に再送し、requestCrawl と concrnt プロフィールの repo への同期(新しい #commit)もやり直す。appview が `handle.invalid` を表示している(DNS 反映前に検証された)時、relay が activation を取りこぼした時、プロフィールが Bluesky 側に反映されない時に使う |
 | `GET /atproto/api/info` | ブリッジ情報 + 自分のエンティティ状態 + `login:{service,identifier}`(公式アプリのログイン画面に入れる値) |
 | `GET /atproto/api/following` | フォロー中の Bluesky アカウント一覧 |
-| `GET /atproto/api/resolve-actor?target=` | handle/DID → プロフィールプレビュー。concrnt から輸出されたアカウント(どのブリッジ由来でも)なら、プロフィールレコードの `cckv` を付加 |
-| `GET /atproto/api/resolve?uri=` | at-uri → appview の post view(atproto/record.json 表示用)。concrnt から輸出された投稿は `record.cckv` が元の cckv URI。このブリッジが輸出した投稿に付く `concrntURI` は deprecated |
+| `GET /atproto/api/resolve-actor?target=` | deprecated。`resolve` に handle/DID を渡すのと同じ |
+| `GET /atproto/api/resolve?uri=` | atproto 側のリソースを表示用に解決する。投稿の at-uri → appview の post view(atproto/record.json 表示用)。handle / DID / `at://<handle または DID>` → プロフィールプレビュー。concrnt から輸出されたもの(どのブリッジ由来でも)は、投稿なら `record.cckv`、プロフィールなら `cckv` が元の cckv URI。このブリッジが輸出したものは cckv URI(ヒント付きでも可)でも引ける: 投稿の URI → 輸出先の post view(`uri` が at-uri)、`cckv://<ccid>/concrnt.world/profiles/main` → 輸出先のプロフィール(`did` が DID)。このブリッジが輸出した投稿に付く `concrntURI` は deprecated |
 | `GET /atproto/api/author-feed?actor=&limit=&cursor=` | handle/DID の投稿一覧(appview の `getAuthorFeed`、リプライ・リポスト込み)。各 `feed[].post` は resolve と同じ post view、リポストは `reason` 付き。`cursor` は appview のものをそのまま返すので次ページ取得にそのまま渡す |
 | `POST /atproto/api/import {uri}` | at-uri の投稿をオンデマンドで concrnt レコード(`atproto/record.json`)として実体化し `{key}` を返す(要認証。ActivityPub ブリッジの `/ap/api/import` と同じ位置づけ)。配送先の無い投稿(ブリッジ済みユーザーの誰もフォローしていない作者の投稿)をクライアントの詳細ビューで開いたとき、リプライ・リアクションをぶら下げる先の record を作るために使う。キーは通常の inbox キー(`atproto.concrnt.world/inbox/<hash(at-uri)>`)で、どのタイムラインにも配送しない。既にミラー済みならそのキーを返すだけ(配送済み record を distributes 無しで上書きしない)。本体の backdate 窓(7日)より古い投稿も取り込めるよう、commit ではなく repository import(`POST /api/v2/repository`、サービス master 鍵の JWT)で書き込む。取り込んだ投稿は `at_remote_posts` と削除用インデックスにも載るので、以後のリプライの root 解決と firehose 上の削除追従は配送経由の投稿と同じ |
 | `GET /atproto/api/app-passwords` | 公式 Bluesky アプリ用アプリパスワードの一覧(`{appPasswords:[{id,name,createdAt,lastUsedAt}]}`。秘密は含まない) |
