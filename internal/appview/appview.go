@@ -51,6 +51,9 @@ type Profile struct {
 	DisplayName string `json:"displayName"`
 	Avatar      string `json:"avatar"`
 	Description string `json:"description"`
+	// Cckv is the concrnt profile this account was bridged from (the `cckv`
+	// field of its profile record). Only resolve-actor fills it in.
+	Cckv string `json:"cckv,omitempty"`
 }
 
 func (c *Client) GetProfile(ctx context.Context, actor string) (*Profile, error) {
@@ -60,6 +63,13 @@ func (c *Client) GetProfile(ctx context.Context, actor string) (*Profile, error)
 		return nil, err
 	}
 	return &p, nil
+}
+
+// GetRecord reads a record as stored, into out (a com.atproto.repo.getRecord
+// output). Unlike the hydrated views it keeps fields outside the lexicon.
+func (c *Client) GetRecord(ctx context.Context, repo, collection, rkey string, out any) error {
+	params := url.Values{"repo": {repo}, "collection": {collection}, "rkey": {rkey}}
+	return c.get(ctx, "com.atproto.repo.getRecord", params, out)
 }
 
 // GetProfiles hydrates up to 25 actors (DIDs or handles) in one call.

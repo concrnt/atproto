@@ -459,7 +459,10 @@ func (d *Daemon) exportMessage(ctx context.Context, entity *store.Entity, cckv s
 		return
 	}
 
-	post := tobsky.AssemblePost(parts, opts)
+	post := tobsky.CckvRecord{
+		Rec:  tobsky.AssemblePost(parts, opts),
+		Cckv: strings.Replace(cckv, entity.CCID, entity.CCID+"@"+d.core.FQDN(), 1),
+	}
 	atURI, cid, err := d.repos.CreateRecord(ctx, entity.DID, "app.bsky.feed.post", post)
 	if err != nil {
 		slog.Error("failed to create post", "uri", cckv, "error", err)
@@ -586,7 +589,10 @@ func (d *Daemon) SyncProfile(ctx context.Context, entity *store.Entity) error {
 		}
 	}
 
-	_, _, err = d.repos.PutRecord(ctx, entity.DID, "app.bsky.actor.profile", "self", profile)
+	_, _, err = d.repos.PutRecord(ctx, entity.DID, "app.bsky.actor.profile", "self", tobsky.CckvRecord{
+		Rec:  profile,
+		Cckv: fmt.Sprintf("cckv://%s@%s/concrnt.world/profiles/main", entity.CCID, d.core.FQDN()),
+	})
 	return err
 }
 

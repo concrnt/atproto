@@ -633,7 +633,8 @@ func (s *Server) handleFollowers(c echo.Context) error {
 }
 
 // handleResolveActor resolves a handle or DID into a profile preview, for
-// follow UIs.
+// follow UIs. An account bridged from concrnt (by any bridge) carries `cckv`,
+// its concrnt profile, so clients can show that instead.
 func (s *Server) handleResolveActor(c echo.Context) error {
 	target := strings.TrimSpace(c.QueryParam("target"))
 	target = strings.TrimPrefix(target, "@")
@@ -657,15 +658,24 @@ func (s *Server) handleResolveActor(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "profile not found"})
 	}
+	var rec struct {
+		Value struct {
+			Cckv string `json:"cckv"`
+		} `json:"value"`
+	}
+	// An account without a profile record is still a valid actor.
+	if err := s.appview.GetRecord(ctx, did, "app.bsky.actor.profile", "self", &rec); err == nil {
+		profile.Cckv = rec.Value.Cckv
+	}
 	return c.JSON(http.StatusOK, profile)
 }
 
-// handleResolveRecord proxies an at-uri to the appview so clients can render
-// atproto/record.json references.
-// handleResolveRecord returns the appview post view for an at-uri. When the
-// post is one this bridge exported from concrnt, the view is annotated with
-// `concrntURI` (the original cckv post) so clients can render it natively,
-// the way the AP bridge's note URLs embed the concrnt URI.
+// handleResolveRecord returns the appview post view for an at-uri, so
+// clients can render atproto/record.json references. A post exported from
+// concrnt names its original in `record.cckv`.
+//
+// Deprecated: the `concrntURI` annotation on posts this bridge exported.
+// It predates `record.cckv` and only knows this bridge's own exports.
 func (s *Server) handleResolveRecord(c echo.Context) error {
 	uri := c.QueryParam("uri")
 	if !strings.HasPrefix(uri, "at://") {
@@ -739,8 +749,8 @@ func (s *Server) exportedPostCcURI(atURI string) string {
 // handleAuthorFeed proxies app.bsky.feed.getAuthorFeed for any actor so
 // clients can show a Bluesky user's past posts under their profile, the way
 // the AP person page walks a remote outbox. Each item carries the appview
-// post view (annotated with `concrntURI` when this bridge exported it, like
-// resolve) and the repost reason; the hydrated reply context is dropped since
+// post view (with the deprecated `concrntURI` annotation, like resolve) and
+// the repost reason; the hydrated reply context is dropped since
 // clients resolve the parent themselves. The appview cursor is echoed back
 // untouched.
 func (s *Server) handleAuthorFeed(c echo.Context) error {

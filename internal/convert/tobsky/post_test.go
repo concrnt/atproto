@@ -1,10 +1,12 @@
 package tobsky
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
 	appbsky "github.com/bluesky-social/indigo/api/bsky"
+	"github.com/bluesky-social/indigo/atproto/atdata"
 	lexutil "github.com/bluesky-social/indigo/lex/util"
 	"github.com/ipfs/go-cid"
 )
@@ -70,5 +72,38 @@ func TestAssemblePostImagesUnchanged(t *testing.T) {
 	post := AssemblePost(PostParts{Text: "pic"}, PostOptions{CreatedAt: time.Now(), Images: []*appbsky.EmbedImages_Image{img}})
 	if post.Embed == nil || post.Embed.EmbedImages == nil || len(post.Embed.EmbedImages.Images) != 1 {
 		t.Fatalf("embed = %+v, want images", post.Embed)
+	}
+}
+
+// A record exported from concrnt names its origin in a `cckv` field, and is
+// otherwise byte-identical to the plain record (same canonical DAG-CBOR).
+func TestCckvRecordAddsOrigin(t *testing.T) {
+	const origin = "cckv://con1alice@example.com/concrnt.world/profiles/main"
+	avatar := testBlob(t, "image/jpeg")
+	profile := BuildProfile("alice", "hi", avatar)
+
+	var plain, tagged bytes.Buffer
+	if err := profile.MarshalCBOR(&plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := (CckvRecord{Rec: profile, Cckv: origin}).MarshalCBOR(&tagged); err != nil {
+		t.Fatal(err)
+	}
+
+	rec, err := atdata.UnmarshalCBOR(tagged.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec["cckv"] != origin {
+		t.Fatalf("cckv = %v, want %s", rec["cckv"], origin)
+	}
+
+	delete(rec, "cckv")
+	rest, err := atdata.MarshalCBOR(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(rest, plain.Bytes()) {
+		t.Fatalf("record changed beyond the cckv field:\n got %x\nwant %x", rest, plain.Bytes())
 	}
 }

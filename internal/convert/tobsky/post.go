@@ -1,13 +1,45 @@
 package tobsky
 
 import (
+	"bytes"
+	"io"
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	appbsky "github.com/bluesky-social/indigo/api/bsky"
+	"github.com/bluesky-social/indigo/atproto/atdata"
 	lexutil "github.com/bluesky-social/indigo/lex/util"
 	"github.com/bluesky-social/indigo/util"
+	cbg "github.com/whyrusleeping/cbor-gen"
 )
+
+// CckvRecord is Rec plus a `cckv` field naming the concrnt resource it was
+// exported from (hinted form, cckv://<ccid>@<domain>/<key>), so any atproto
+// consumer can treat the record and its concrnt original as one. The field
+// is outside the app.bsky lexicons; indigo's generated encoders cannot carry
+// it, hence the re-encode through generic data.
+type CckvRecord struct {
+	Rec  cbg.CBORMarshaler
+	Cckv string
+}
+
+func (r CckvRecord) MarshalCBOR(w io.Writer) error {
+	var buf bytes.Buffer
+	if err := r.Rec.MarshalCBOR(&buf); err != nil {
+		return err
+	}
+	rec, err := atdata.UnmarshalCBOR(buf.Bytes())
+	if err != nil {
+		return err
+	}
+	rec["cckv"] = r.Cckv
+	out, err := atdata.MarshalCBOR(rec)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(out)
+	return err
+}
 
 // StrongRef points at a bsky record (uri + cid).
 type StrongRef struct {
