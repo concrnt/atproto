@@ -170,6 +170,7 @@ func (s *Server) handleCCInfo(c echo.Context) error {
 			ServiceName + ".changeHandle": "/atproto/api/change-handle",
 			ServiceName + ".following":    "/atproto/api/following",
 			ServiceName + ".followers":    "/atproto/api/followers{?limit,cursor}",
+			// Deprecated: resolve takes handles and DIDs too.
 			ServiceName + ".resolveActor": "/atproto/api/resolve-actor{?target}",
 			ServiceName + ".resolve":      "/atproto/api/resolve{?uri}",
 			ServiceName + ".authorFeed":   "/atproto/api/author-feed{?actor,limit,cursor}",
@@ -632,11 +633,16 @@ func (s *Server) handleFollowers(c echo.Context) error {
 	return c.JSON(http.StatusOK, resp)
 }
 
-// handleResolveActor resolves a handle or DID into a profile preview, for
-// follow UIs. An account bridged from concrnt (by any bridge) carries `cckv`,
-// its concrnt profile, so clients can show that instead.
+// Deprecated: resolve takes handles and DIDs too.
 func (s *Server) handleResolveActor(c echo.Context) error {
-	target := strings.TrimSpace(c.QueryParam("target"))
+	return s.resolveActor(c, c.QueryParam("target"))
+}
+
+// resolveActor answers the appview profile of a handle or DID. An account
+// bridged from concrnt (by any bridge) carries `cckv`, its concrnt profile,
+// so clients can show that instead.
+func (s *Server) resolveActor(c echo.Context, target string) error {
+	target = strings.TrimSpace(target)
 	target = strings.TrimPrefix(target, "@")
 	if target == "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "missing target"})
@@ -670,16 +676,41 @@ func (s *Server) handleResolveActor(c echo.Context) error {
 	return c.JSON(http.StatusOK, profile)
 }
 
-// handleResolveRecord returns the appview post view for an at-uri, so
-// clients can render atproto/record.json references. A post exported from
-// concrnt names its original in `record.cckv`.
+// handleResolveRecord resolves `uri` for clients rendering atproto content:
+// the at-uri of a post into its appview post view (atproto/record.json
+// references), and an actor (handle, DID, or at://<either>) into its
+// profile. A post exported from concrnt names its original in `record.cckv`.
+//
+// The cckv URI of something this bridge exported, a post or a bridged
+// account's main profile, resolves to the same view of its export, whose
+// `uri` / `did` then names the atproto side. Nothing on the concrnt side
+// records that mapping, so this is the only way to get it.
 //
 // Deprecated: the `concrntURI` annotation on posts this bridge exported.
 // It predates `record.cckv` and only knows this bridge's own exports.
 func (s *Server) handleResolveRecord(c echo.Context) error {
 	uri := c.QueryParam("uri")
-	if !strings.HasPrefix(uri, "at://") {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "uri must be an at:// uri"})
+	if strings.HasPrefix(uri, "cckv://") {
+		// The bridge's tables hold unhinted URIs; `cckv` fields hand out
+		// hinted ones.
+		owner, key, _ := strings.Cut(strings.TrimPrefix(uri, "cckv://"), "/")
+		ccid, _, _ := strings.Cut(owner, "@")
+		if key == "concrnt.world/profiles/main" {
+			var ent store.Entity
+			if err := s.db.Where("ccid = ?", ccid).First(&ent).Error; err != nil {
+				return c.JSON(http.StatusNotFound, map[string]string{"error": "profile not found"})
+			}
+			uri = ent.DID
+		} else {
+			var m store.URIMap
+			if err := s.db.Where("cc_uri = ? AND ref_type = ?", "cckv://"+ccid+"/"+key, "outbound-post").First(&m).Error; err != nil {
+				return c.JSON(http.StatusNotFound, map[string]string{"error": "post not found"})
+			}
+			uri = m.AtURI
+		}
+	}
+	if actor := strings.TrimPrefix(uri, "at://"); !strings.Contains(actor, "/") {
+		return s.resolveActor(c, actor)
 	}
 	posts, err := s.appview.GetPosts(c.Request().Context(), []string{uri})
 	if err != nil || len(posts) == 0 {

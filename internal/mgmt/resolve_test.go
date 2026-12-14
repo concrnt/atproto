@@ -66,6 +66,21 @@ func TestResolveRecordAnnotatesExportedPosts(t *testing.T) {
 		t.Fatalf("appview view not passed through: %v", view)
 	}
 
+	// The exported post is also reachable by its concrnt URI, hinted or not.
+	for _, cc := range []string{
+		"cckv://con1alice/concrnt.world/profiles/main/posts/p1",
+		"cckv://con1alice@example.com/concrnt.world/profiles/main/posts/p1",
+	} {
+		if view := call(cc); view["uri"] != exported {
+			t.Fatalf("%s resolved to %v, want %s", cc, view["uri"], exported)
+		}
+	}
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/atproto/api/resolve?uri=cckv://con1alice/concrnt.world/profiles/main/posts/unknown", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unexported concrnt post: status %d, want 404", rec.Code)
+	}
+
 	view = call(native)
 	if _, ok := view["concrntURI"]; ok {
 		t.Fatalf("native post must not carry concrntURI: %v", view)
