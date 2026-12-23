@@ -34,6 +34,7 @@ func TestResolveRecordAnnotatesExportedPosts(t *testing.T) {
 	}))
 	t.Cleanup(fakeAppview.Close)
 	srv.appview = appview.NewClient(fakeAppview.URL)
+	srv.SetResolver(&fakeResolver{table: map[string]string{"bob.example.com": "did:plc:bob"}})
 
 	const exported = "at://did:plc:alice/app.bsky.feed.post/3kexported"
 	const native = "at://did:plc:bob/app.bsky.feed.post/3knative"
@@ -87,5 +88,15 @@ func TestResolveRecordAnnotatesExportedPosts(t *testing.T) {
 	}
 	if view["uri"] != native {
 		t.Fatalf("appview view not passed through: %v", view)
+	}
+
+	// A post named by its author's handle resolves to the same post.
+	if view := call("at://bob.example.com/app.bsky.feed.post/3knative"); view["uri"] != native {
+		t.Fatalf("handle at-uri resolved to %v, want %s", view["uri"], native)
+	}
+	rec = httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/atproto/api/resolve?uri=at://nobody.example.com/app.bsky.feed.post/3knative", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unresolvable handle: status %d, want 404", rec.Code)
 	}
 }

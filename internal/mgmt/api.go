@@ -677,8 +677,9 @@ func (s *Server) resolveActor(c echo.Context, target string) error {
 }
 
 // handleResolveRecord resolves `uri` for clients rendering atproto content:
-// the at-uri of a post into its appview post view (atproto/record.json
-// references), and an actor (handle, DID, or at://<either>) into its
+// the at-uri of a post (its authority a DID or a handle, as in a bsky.app
+// URL) into its appview post view (atproto/record.json references), and an
+// actor (handle, DID, or at://<either>) into its
 // profile. A post exported from concrnt names its original in `record.cckv`.
 //
 // The cckv URI of something this bridge exported, a post or a bridged
@@ -711,6 +712,14 @@ func (s *Server) handleResolveRecord(c echo.Context) error {
 	}
 	if actor := strings.TrimPrefix(uri, "at://"); !strings.Contains(actor, "/") {
 		return s.resolveActor(c, actor)
+	}
+	// getPosts only takes at-uris whose authority is a DID.
+	if authority, rest, _ := strings.Cut(strings.TrimPrefix(uri, "at://"), "/"); !strings.HasPrefix(authority, "did:") {
+		did, err := s.resolver.ResolveHandle(c.Request().Context(), authority)
+		if err != nil {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": fmt.Sprintf("failed to resolve %s", authority)})
+		}
+		uri = "at://" + did + "/" + rest
 	}
 	posts, err := s.appview.GetPosts(c.Request().Context(), []string{uri})
 	if err != nil || len(posts) == 0 {
